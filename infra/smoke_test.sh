@@ -170,14 +170,12 @@ cleanup() {
   fi
 
   if [ -n "$S3_BUCKET" ] && aws s3api head-bucket --bucket "$S3_BUCKET" --region "$REGION" >/dev/null 2>&1; then
-    payload="$(aws s3api list-object-versions --bucket "$S3_BUCKET" --region "$REGION" \
-      --output json \
-      --query '{Objects: ([Versions[]?, DeleteMarkers[]?] | flatten)[].{Key:Key,VersionId:VersionId}}, Quiet: false' 2>/dev/null)"
-    if [ -n "$payload" ] && [ "$payload" != "None" ]; then
-      printf '%s' "$payload" > "${REPORT_TMP}.s3.json"
-      aws s3api delete-objects --bucket "$S3_BUCKET" --region "$REGION" \
-        --delete "file://${REPORT_TMP}.s3.json" >/dev/null 2>&1
-    fi
+    while read -r k v; do
+      [ -n "$k" ] && [ "$k" != "None" ] && aws s3api delete-object --bucket "$S3_BUCKET" --region "$REGION" --key "$k" --version-id "$v" >/dev/null 2>&1
+    done < <(aws s3api list-object-versions --bucket "$S3_BUCKET" --region "$REGION" --query 'Versions[].{Key:Key,VersionId:VersionId}' --output text 2>/dev/null)
+    while read -r k v; do
+      [ -n "$k" ] && [ "$k" != "None" ] && aws s3api delete-object --bucket "$S3_BUCKET" --region "$REGION" --key "$k" --version-id "$v" >/dev/null 2>&1
+    done < <(aws s3api list-object-versions --bucket "$S3_BUCKET" --region "$REGION" --query 'DeleteMarkers[].{Key:Key,VersionId:VersionId}' --output text 2>/dev/null)
     if aws s3api delete-bucket --bucket "$S3_BUCKET" --region "$REGION" >/dev/null 2>&1; then
       say "| Delete S3 bucket | PASS | ${S3_BUCKET} |"
     else
@@ -423,11 +421,20 @@ aws ec2 authorize-security-group-ingress --region "$REGION" --group-id "$EC2_SG"
   --protocol tcp --port 8080 --source-group "$ALB_SG" >/dev/null 2>&1
 
 MY_IP="$(curl -s --max-time 10 https://checkip.amazonaws.com 2>/dev/null | tr -d '\r\n ')"
+if [ -z "$MY_IP" ]; then
+  MY_IP="$(curl -s --max-time 10 https://api.ipify.org 2>/dev/null | tr -d '\r\n ')"
+fi
+if [ -z "$MY_IP" ]; then
+  MY_IP="$(python -c 'import urllib.request; print(urllib.request.urlopen("https://checkip.amazonaws.com", timeout=10).read().decode().strip())' 2>/dev/null)"
+fi
+if [ -z "$MY_IP" ]; then
+  MY_IP="$(python -c 'import urllib.request; print(urllib.request.urlopen("https://api.ipify.org", timeout=10).read().decode().strip())' 2>/dev/null)"
+fi
 SSH_SG="$(run create-sg aws ec2 create-security-group --region "$REGION" --vpc-id "$VPC" \
   --group-name "SSH-SG-${PREFIX}" --description "Temporary SSH from operator IP" \
   --tag-specifications "ResourceType=security-group,Tags=[{Key=${TAG_KEY},Value=${TAG_VAL}}]" \
   --query GroupId --output text)"
-if [ -n "$MY_IP" ]; then
+if [[ "$MY_IP" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   aws ec2 authorize-security-group-ingress --region "$REGION" --group-id "$SSH_SG" \
     --protocol tcp --port 22 --cidr "${MY_IP}/32" >/dev/null 2>&1
   record PASS "Security groups (ALB-SG, EC2-App-SG, SSH-SG)" "SSH limited to ${MY_IP}/32"
@@ -508,10 +515,22 @@ fi
 AMI_ID="$(run ssm aws ssm get-parameter --region "$REGION" \
   --name /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64 \
   --query 'Parameter.Value' --output text)"
+AMI_SRC=""
 if [ -n "$AMI_ID" ] && [ "$AMI_ID" != "None" ]; then
-  record PASS "Look up Amazon Linux 2023 AMI via SSM" "$AMI_ID"
+  AMI_SRC="SSM parameter"
 else
-  record FAIL "Look up Amazon Linux 2023 AMI via SSM" ""
+  AMI_ID="$(run describe-images aws ec2 describe-images --region "$REGION" \
+    --owners 137112412989 \
+    --filters "Name=name,Values=al2023-ami-*-x86_64" "Name=architecture,Values=x86_64" "Name=state,Values=available" \
+    --query 'sort_by(Images, &CreationDate)[-1].ImageId' --output text)"
+  if [ -n "$AMI_ID" ] && [ "$AMI_ID" != "None" ]; then
+    AMI_SRC="EC2 describe-images fallback"
+  fi
+fi
+if [ -n "$AMI_ID" ] && [ "$AMI_ID" != "None" ]; then
+  record PASS "Look up Amazon Linux 2023 AMI" "${AMI_ID} via ${AMI_SRC}"
+else
+  record FAIL "Look up Amazon Linux 2023 AMI" "SSM and describe-images both failed"
 fi
 
 LT_VERSION="$(run create-launch-template aws ec2 create-launch-template --region "$REGION" \
@@ -541,7 +560,9 @@ else
   record FAIL "ALB across 2 public AZs + Target Group" ""
 fi
 
-if aws autoscaling create-auto-scaling-group --region "$REGION" --auto-scaling-group-name "$ASG_NAME" \
+if [ -z "$LT_VERSION" ] || [ "$LT_VERSION" = "None" ] || [ -z "$TG_ARN" ] || [ "$TG_ARN" = "None" ]; then
+  record FAIL "Auto Scaling Group (min 1 / desired 1 / max 2)" "skipped - launch template or target group unavailable"
+elif aws autoscaling create-auto-scaling-group --region "$REGION" --auto-scaling-group-name "$ASG_NAME" \
     --launch-template "LaunchTemplateName=${LT_NAME},Version=${LT_VERSION}" \
     --min-size 1 --desired-capacity 1 --max-size 2 \
     --target-group-arns "$TG_ARN" --vpc-zone-identifier "${PUB1},${PUB2}" \
@@ -553,12 +574,16 @@ else
   record RESTRICTED "Auto Scaling Group (min 1 / desired 1 / max 2)" "not permitted in Learner Lab"
 fi
 
+if [ -n "$AMI_ID" ] && [ "$AMI_ID" != "None" ]; then
 SSH_INSTANCE="$(run run-instances aws ec2 run-instances --region "$REGION" --image-id "$AMI_ID" \
   --instance-type t3.micro --key-name "$KEY_NAME" --security-group-ids "$SSH_SG" --subnet-id "$PUB1" \
   --iam-instance-profile Name=LabInstanceProfile --metadata-options HttpTokens=required \
   --associate-public-ip-address \
   --tag-specifications "ResourceType=instance,Tags=[{Key=${TAG_KEY},Value=${TAG_VAL}},{Key=Name,Value=${PREFIX}-SSH}]" \
   --query 'Instances[0].InstanceId' --output text)"
+else
+  SSH_INSTANCE=""
+fi
 if [ -n "$SSH_INSTANCE" ] && [ "$SSH_INSTANCE" != "None" ]; then
   aws ec2 wait instance-running --region "$REGION" --instance-ids "$SSH_INSTANCE" >/dev/null 2>&1
   aws ec2 wait instance-status-ok --region "$REGION" --instance-ids "$SSH_INSTANCE" >/dev/null 2>&1
