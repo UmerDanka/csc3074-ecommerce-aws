@@ -5,13 +5,10 @@ Group project: e-commerce product catalogue & inventory system on AWS
 
 ## What's here
 
-- `docs/CSC3074_Week11_Architecture_Design_Document_Final.docx` — Week 11
-  architecture & design document (final)
 - `infra/smoke_test.sh` — creates a test stack in Learner Lab, checks every
   component, then tears everything down automatically
 
-That's all for now. The Flask app and CloudFormation stack come next, after
-the smoke test passes.
+That's all for now. The Flask app and CloudFormation stack come next.
 
 ## Run the smoke test
 
@@ -35,6 +32,6 @@ Always let the script finish — teardown runs automatically on exit.
 
 ## Status
 
-- [x] Week 11 design document
-- [ ] Smoke test run in Learner Lab
+- [x] Week 11 design document (submitted separately, not in this repo)
+- [x] Smoke test run in Learner Lab — all checks PASS, teardown verified
 - [ ] Flask app + CloudFormation stack
