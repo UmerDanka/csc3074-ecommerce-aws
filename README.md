@@ -7,6 +7,7 @@ Group project: e-commerce product catalogue & inventory system on AWS
 
 - `infra/smoke_test.sh` — creates a test stack in Learner Lab, checks every
   component, then tears everything down automatically
+- `smoke-test.md` — result of the Learner Lab smoke test (all checks PASS)
 
 That's all for now. The Flask app and CloudFormation stack come next.
 
