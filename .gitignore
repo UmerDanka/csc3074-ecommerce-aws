@@ -1,21 +1,15 @@
-# Secrets & AWS Learner Lab credentials (NEVER commit)
+# Secrets — never commit
 *.pem
 *.key
-.env
-.env.*
+.env*
 .aws/
 credentials
-aws_credentials*
-labsuser.pem
 
-# Python & OS artifacts
+# Python / OS noise
 __pycache__/
-*.pyc
 .venv/
-venv/
 .DS_Store
 
-# Generated test artifacts (may contain account IDs)
+# Generated smoke-test output
 tests/smoke-test-report.md
-tests/*.log
-infra/*.log
+*.log

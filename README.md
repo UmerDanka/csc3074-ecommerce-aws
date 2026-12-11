@@ -1,65 +1,40 @@
-# CSC3074 E-Commerce Product Catalogue & Inventory Management
+# CSC3074 E-Commerce on AWS
 
-Architecture & Design Document (Week 11) and infrastructure smoke test for the
-AWS Academy Learner Lab deployment described in `docs/`.
+Group project: e-commerce product catalogue & inventory system on AWS
+(AWS Academy Learner Lab, `us-east-1`).
 
-## Architecture at a glance
+## What's here
 
-- **Compute:** 2-4 x EC2 `t3.micro` in a multi-AZ Auto Scaling Group behind an ALB
-- **Data:** DynamoDB (Products / Admins / Carts) and a private S3 bucket
-- **Network:** custom VPC `10.0.0.0/16`, 2 public + 2 private subnets, free S3 and
-  DynamoDB Gateway Endpoints (no NAT Gateway)
-- **Security:** pre-provisioned `LabRole` / `LabInstanceProfile`, IMDSv2 enforced,
-  split ALB-SG / EC2-App-SG, encryption at rest, S3 Block Public Access
-- **Ops:** CloudWatch alarms, on-demand DynamoDB backups, S3 Versioning,
-  CloudFormation teardown
-- **Region:** `us-east-1` only (Learner Lab restriction)
+- `docs/CSC3074_Week11_Architecture_Design_Document_Final.docx` — Week 11
+  architecture & design document (final)
+- `infra/smoke_test.sh` — creates a test stack in Learner Lab, checks every
+  component, then tears everything down automatically
 
-## Repository layout
+That's all for now. The Flask app and CloudFormation stack come next, after
+the smoke test passes.
 
-```
-csc3074-ecommerce-aws/
-├── infra/    # CloudFormation templates & smoke-test scripts
-├── app/      # Python Flask backend, Gunicorn config, static/templates
-├── tests/    # Locust load test scripts & verification logs
-├── docs/     # Week 11 PDF/DOCX & architecture diagrams
-├── .gitignore
-└── README.md
-```
+## Run the smoke test
 
-## Learner Lab CLI access (each 4-hour session)
+1. Start a Learner Lab session and copy the CLI credentials into
+   `~/.aws/credentials` (`[default]`, region `us-east-1`). Keep
+   `labsuser.pem` in `~/.ssh/` — never in this repo.
+2. Verify your session:
 
-1. In the Learner Lab portal click **AWS Details** and copy the CLI credentials.
-2. Paste them into `~/.aws/credentials` under `[default]`; set
-   `region = us-east-1` in `~/.aws/config`.
-3. Put the SSH key at `~/.ssh/labsuser.pem` (outside this repo) and lock it down:
-   `chmod 400 ~/.ssh/labsuser.pem`
-4. Verify: `aws sts get-caller-identity --region us-east-1`
+   ```bash
+   aws sts get-caller-identity --region us-east-1
+   ```
 
-## Smoke test
+3. Run the test (Git Bash):
 
-Validates every component of the Week 11 design inside Learner Lab and always
-tears everything down (tagged `Project=CSC3074-SmokeTest`):
+   ```bash
+   bash infra/smoke_test.sh
+   ```
 
-```bash
-bash infra/smoke_test.sh
-```
+Results go to `tests/smoke-test-report.md` (git-ignored; account ID redacted).
+Always let the script finish — teardown runs automatically on exit.
 
-Results are written to `tests/smoke-test-report.md` (account ID redacted; the
-file is git-ignored).
+## Status
 
-## Deployment commands
-
-To be generated once the smoke test confirms the permitted services:
-
-```bash
-# example: create the stack
-aws cloudformation deploy \
-  --region us-east-1 \
-  --stack-name csc3074-ecommerce \
-  --template-file infra/stack.yaml \
-  --capabilities CAPABILITY_NAMED_IAM
-
-# example: tear the stack down after a testing session
-aws cloudformation delete-stack --region us-east-1 --stack-name csc3074-ecommerce
-```
+- [x] Week 11 design document
+- [ ] Smoke test run in Learner Lab
+- [ ] Flask app + CloudFormation stack
