@@ -171,12 +171,18 @@ cleanup() {
 
   if [ -n "$S3_BUCKET" ] && aws s3api head-bucket --bucket "$S3_BUCKET" --region "$REGION" >/dev/null 2>&1; then
     while read -r k v; do
+      v=${v%$'\r'}
       [ -n "$k" ] && [ "$k" != "None" ] && aws s3api delete-object --bucket "$S3_BUCKET" --region "$REGION" --key "$k" --version-id "$v" >/dev/null 2>&1
-    done < <(aws s3api list-object-versions --bucket "$S3_BUCKET" --region "$REGION" --query 'Versions[].{Key:Key,VersionId:VersionId}' --output text 2>/dev/null)
+    done < <(aws s3api list-object-versions --bucket "$S3_BUCKET" --region "$REGION" --query 'Versions[].{Key:Key,VersionId:VersionId}' --output text 2>/dev/null | tr -d '\r')
     while read -r k v; do
+      v=${v%$'\r'}
       [ -n "$k" ] && [ "$k" != "None" ] && aws s3api delete-object --bucket "$S3_BUCKET" --region "$REGION" --key "$k" --version-id "$v" >/dev/null 2>&1
-    done < <(aws s3api list-object-versions --bucket "$S3_BUCKET" --region "$REGION" --query 'DeleteMarkers[].{Key:Key,VersionId:VersionId}' --output text 2>/dev/null)
-    if aws s3api delete-bucket --bucket "$S3_BUCKET" --region "$REGION" >/dev/null 2>&1; then
+    done < <(aws s3api list-object-versions --bucket "$S3_BUCKET" --region "$REGION" --query 'DeleteMarkers[].{Key:Key,VersionId:VersionId}' --output text 2>/dev/null | tr -d '\r')
+    s3_del_tries=0
+    until aws s3api delete-bucket --bucket "$S3_BUCKET" --region "$REGION" >/dev/null 2>&1; do
+      s3_del_tries=$((s3_del_tries + 1)); [ "$s3_del_tries" -ge 3 ] && break; sleep 5
+    done
+    if [ "$s3_del_tries" -lt 3 ]; then
       say "| Delete S3 bucket | PASS | ${S3_BUCKET} |"
     else
       say "| Delete S3 bucket | FAIL | ${S3_BUCKET} |"; FAILURES=$((FAILURES + 1))
