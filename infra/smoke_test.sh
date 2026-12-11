@@ -518,7 +518,10 @@ fi
 # --------------------------------------------------------------------------
 # 5. Compute, launch template, ALB, ASG & SSH
 # --------------------------------------------------------------------------
-AMI_ID="$(run ssm aws ssm get-parameter --region "$REGION" \
+# NOTE: Git Bash (MSYS2) rewrites "/aws/service/..." into a Windows path when
+# calling Windows executables, causing ParameterNotFound. MSYS_NO_PATHCONV=1
+# stops that conversion for this call only; the describe-images fallback remains.
+AMI_ID="$(run ssm env MSYS_NO_PATHCONV=1 python -m awscli ssm get-parameter --region "$REGION" \
   --name /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64 \
   --query 'Parameter.Value' --output text)"
 AMI_SRC=""
