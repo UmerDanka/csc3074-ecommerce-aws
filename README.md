@@ -71,6 +71,6 @@ Run these optional drills separately with two healthy servers and no real users.
 Run `python lab.py down` before the session expires. This removes compute and
 networking. The data stack, backups, AMI and snapshot can still incur charges.
 
-[Week 11 smoke test](smoke-test.md)
+[Week 11 smoke test](infra/smoke-test.md)
 
 OpenAI Codex assisted with code and tests.

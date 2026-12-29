@@ -1,7 +1,7 @@
 # Smoke Test Result — Learner Lab (us-east-1)
 
 - **Date:** 11 December 2026, 00:53–01:08 UTC (870s)
-- **Script:** `infra/smoke_test.sh`
+- **Script:** [smoke_test.sh](smoke_test.sh)
 - **Result:** 22/22 checks PASS · Failures: 0 · Restricted: 0
 - **Teardown:** automatic; final audit confirmed zero test resources remaining
 
