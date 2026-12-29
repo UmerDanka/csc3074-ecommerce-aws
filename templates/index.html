@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="csrf" content="{{ csrf }}">
+<title>Folio — Stationery shop</title>
+<link rel="stylesheet" href="/static/shop.css">
+<script defer src="/static/shop.js"></script>
+</head>
+<body>
+<header><nav class="wrap">
+<a href="/" class="brand"><i></i>folio</a>
+<div class="actions">
+{% if is_admin %}
+<button id="manage">Inventory</button><button id="logout">Sign out</button>
+{% else %}
+<button id="login">Staff login</button>
+{% endif %}
+<button id="bag" class="dark"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 7h16l1 14H3zM8 10V6a4 4 0 0 1 8 0v4"/></svg>Bag <span id="count">0</span></button>
+</div>
+</nav></header>
+<main class="wrap">
+<div class="intro">
+<div><div class="kicker">The stationery shop</div>
+<h1>Desk essentials<span>.</span></h1></div>
+<label class="search"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input type="search" placeholder="Search stationery" aria-label="Search products" maxlength="80" id="query"></label>
+</div>
+<div class="bar"><div id="tabs"></div><select id="sort" aria-label="Sort by">
+<option value="name">Name, A–Z</option><option value="low">Price, low to high</option><option value="high">Price, high to low</option></select></div>
+<div id="grid" aria-live="polite">Loading stationery…</div>
+</main>
+<footer class="wrap">Folio &nbsp; / &nbsp; Stationery for everyday use <span>Prices in MYR</span></footer>
+<dialog id="panel" aria-labelledby="title">
+<button id="close" aria-label="Close">×</button>
+<section id="body"></section>
+<p id="error" role="alert"></p>
+</dialog>
+<div id="toast" role="status"></div>
+</body></html>

@@ -13,3 +13,7 @@ __pycache__/
 # Generated smoke-test output
 tests/smoke-test-report.md
 *.log
+.pytest_cache/
+.ruff_cache/
+evidence/
+folio-admin.txt

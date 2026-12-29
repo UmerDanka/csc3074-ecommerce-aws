@@ -1,0 +1,5 @@
+-r requirements.txt
+moto[dynamodb,s3]==5.2.7
+pytest==9.2.0
+cfn-lint==1.64.0
+locust==2.48.0

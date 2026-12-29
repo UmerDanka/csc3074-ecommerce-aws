@@ -1,0 +1,94 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Persistent Folio catalogue, admin identities, checkout receipts and private assets
+Parameters:
+  Origin:
+    Type: String
+    Default: ''
+Conditions:
+  HasOrigin: !Not [!Equals [!Ref Origin, '']]
+Resources:
+  Products:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: product_id, AttributeType: S}
+        - {AttributeName: category, AttributeType: S}
+      KeySchema:
+        - {AttributeName: product_id, KeyType: HASH}
+      GlobalSecondaryIndexes:
+        - IndexName: category-index
+          KeySchema: [{AttributeName: category, KeyType: HASH}]
+          Projection: {ProjectionType: ALL}
+  Admins:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: admin_id, AttributeType: S}
+      KeySchema:
+        - {AttributeName: admin_id, KeyType: HASH}
+  Carts:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: session_id, AttributeType: S}
+      KeySchema:
+        - {AttributeName: session_id, KeyType: HASH}
+      TimeToLiveSpecification: {AttributeName: expires_at, Enabled: true}
+  Assets:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      VersioningConfiguration: {Status: Enabled}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}
+      CorsConfiguration: !If
+        - HasOrigin
+        - CorsRules:
+            - AllowedMethods: [GET, PUT]
+              AllowedHeaders: ['Content-Type']
+              AllowedOrigins: [!Ref Origin]
+              MaxAge: 300
+        - !Ref AWS::NoValue
+      LifecycleConfiguration:
+        Rules:
+          - {Id: PreviousVersions, Status: Enabled, NoncurrentVersionExpirationInDays: 14}
+          - {Id: Unpublished, Prefix: pending/, Status: Enabled, ExpirationInDays: 1}
+          - {Id: AccessLogs, Prefix: logs/, Status: Enabled, ExpirationInDays: 30}
+  LoggingPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Assets
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: logdelivery.elasticloadbalancing.amazonaws.com}
+            Action: s3:PutObject
+            Resource: !Sub '${Assets.Arn}/logs/AWSLogs/${AWS::AccountId}/*'
+          - Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource: [!GetAtt Assets.Arn, !Sub '${Assets.Arn}/*']
+            Condition:
+              Bool: {'aws:SecureTransport': 'false'}
+Outputs:
+  PRODUCTS: {Value: !Ref Products}
+  ADMINS: {Value: !Ref Admins}
+  EVENTS: {Value: !Ref Carts}
+  BUCKET: {Value: !Ref Assets}
