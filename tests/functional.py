@@ -162,15 +162,25 @@ def main():
             jsonsend(c, "PUT", "/api/cart/" + p["product_id"], {"qty": 1})
 
         def buy(c):
-            return c.post(host + "/api/checkout", json={}, timeout=15).status_code
+            return c.post(host + "/api/checkout", json={}, timeout=15)
 
+        # Reuse the original signed bag, as if the successful response was lost.
+        original = [c.cookies.copy() for c in carts]
         with ThreadPoolExecutor(2) as pool:
-            codes = sorted(pool.map(buy, carts))
+            receipts = list(pool.map(buy, carts))
+        statuses = [r.status_code for r in receipts]
+        codes = sorted(statuses)
+        assert codes == [200, 409], codes
+        winner = statuses.index(200)
+        carts[winner].cookies = original[winner]
+        replay = test(buy(carts[winner]), 200)
+        assert replay.json()["reservation"] == receipts[winner].json()["reservation"]
+        line("PASS checkout replay returned the original reservation")
         remaining = test(admin.get(host + path, timeout=12), 200).json()[
             "stock_quantity"
         ]
         line("Two concurrent reservations for one unit", codes, "remaining", remaining)
-        assert codes == [200, 409] and remaining == 0
+        assert remaining == 0
     finally:
         record = admin.get(host + path, timeout=12).json()
         jsonsend(admin, "DELETE", path, record, 204)
