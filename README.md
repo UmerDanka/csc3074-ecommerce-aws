@@ -69,6 +69,14 @@ Recovery compares an image copy after removing its delete marker and restores
 a fresh Products backup into a temporary table. Run without concurrent edits.
 It removes the test copy and table and retains the backups.
 
+For the live HTTP lab, use `python tests/audit.py` to record infrastructure
+settings, alarm changes, scaling activity and sampled request counts. Run
+`python tests/functional.py` with Chrome installed to exercise the catalogue,
+staff API, S3 upload and last-unit checkout race. This uses a disposable
+administrator and product on the seeded lab and saves captures to `evidence/`.
+Let it finish so it can remove its temporary login and product. Uploaded
+media is versioned separately.
+
 For the live evaluation, set `$url` to the deployed origin and run the
 following against your own lab stack.
 
