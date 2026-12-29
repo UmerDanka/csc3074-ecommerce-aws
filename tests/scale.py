@@ -39,6 +39,7 @@ def stamp(*values):
 
 
 def main():
+    Path("evidence").mkdir(exist_ok=True)
     a = lab.aws = boto3.Session(region_name=lab.REGION)
     lab.cf = a.client("cloudformation")
     ec = lab.ec2 = a.client("ec2")
@@ -61,8 +62,19 @@ def main():
         for i in before["Instances"]
         if i["LifecycleState"] == "InService"
     ]
-    if len(ids) != 2 or before["DesiredCapacity"] != 2 or before["MaxSize"] != 6:
-        raise RuntimeError("Expected the two baseline nodes")
+    health = a.client("elbv2").describe_target_health(TargetGroupArn=live["TargetArn"])
+    healthy = {
+        t["Target"]["Id"]
+        for t in health["TargetHealthDescriptions"]
+        if t["TargetHealth"]["State"] == "healthy"
+    }
+    if (
+        len(ids) != 2
+        or healthy != set(ids)
+        or before["DesiredCapacity"] != 2
+        or before["MaxSize"] != 6
+    ):
+        raise RuntimeError("Expected both baseline nodes to be healthy")
 
     # Standard mode can throttle newly launched T3 nodes before they reach 65%.
     # Allow a short, metered burst on the original two nodes, then revert.
