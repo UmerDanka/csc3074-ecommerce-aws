@@ -1,123 +1,76 @@
-# Folio · CSC3074 E-Commerce on AWS
+# Folio for CSC3074
 
-A stationery catalogue and inventory system for AWS Academy Learner Lab in
-`us-east-1`. Customers browse, search, filter, add items to a signed bag and
-reserve stock. Staff manage products, inventory and private images.
-Checkout deducts stock immediately. No customer registration or payment is involved.
+A stationery catalogue for AWS Academy Learner Lab. Customers browse and reserve
+stock. Staff manage products and images. Checkout deducts stock without taking payment.
 
-## Local demo
+## Run locally
 
-Run from the repository root in PowerShell with Python 3.12 and uv.
+Use PowerShell, Python 3.12 and [uv](https://docs.astral.sh/uv/).
 
 ```powershell
 uv venv --python 3.12
 uv pip install -r requirements-dev.txt
-.\.venv\Scripts\python local.py
+.\.venv\Scripts\Activate.ps1
+python local.py
 ```
 
-Open [localhost](http://127.0.0.1:5050) and use `admin` / `folio-local` for the
-local staff view. Moto simulates DynamoDB and S3 in memory. Restarting resets
-the demo, including all uploaded files. No lab session is required.
+Open [localhost](http://127.0.0.1:5050). The local login is `admin` / `folio-local`.
+Moto simulates S3 and DynamoDB in memory. Restarting resets the demo.
 
-## Deployment
+## Deploy to us-east-1
 
-Start Learner Lab and save the complete temporary CLI profile under
-`[default]` in `~/.aws/credentials`, outside this repository.
-The deployment checks for the Academy `voclabs` identity. It needs no SSH key.
+Start Learner Lab and save the temporary CLI profile as `[default]` in
+`~/.aws/credentials`. Keep credentials and signed URLs out of Git.
 
 ```powershell
-.\.venv\Scripts\python lab.py check
-.\.venv\Scripts\python -u lab.py up | Tee-Object deploy.log
-.\.venv\Scripts\python lab.py verify
+python lab.py check
+python -u lab.py up
+python lab.py verify
 ```
 
-- **Data** · `infra/data.yaml` provisions three on-demand tables and a
-  versioned private S3 bucket. Products use a UUID key and a category index.
-  Admins hold bcrypt hashes. Carts stores expiring checkout receipts and login
-  counters. A transaction checks every price and quantity before committing.
-- **Network** · `infra/compute.yaml` places the public load balancer across two
-  zones and the app servers in private subnets. S3 and DynamoDB use gateway
-  endpoints. The fleet accepts port 8080 only from the load balancer.
-- **Runtime** · On first deployment, a temporary Amazon Linux 2023 builder
-  installs dependencies and creates an encrypted AMI. The deployment terminates
-  the builder and reuses the AMI until the build script or dependencies change.
-  Each server uses IMDSv2 and LabInstanceProfile to fetch its release and
-  signing configuration from S3. Gunicorn runs as an unprivileged user.
-- **Monitoring** · CPU target tracking starts with two t3.micro instances,
-  targets 65% and allows up to six. Alarms publish low healthy host count,
-  high CPU and target 5xx events to SNS. Subscribe and confirm an endpoint in
-  the SNS console if delivery is needed. Access logs go to the bucket's
-  `logs/` prefix. One-minute EC2 detailed monitoring can add charges.
+Use the printed URL. The lab-only `admin` password stays in `~/.aws/folio-admin.txt`.
+Use disposable data on HTTP. For HTTPS, set `FOLIO_CERTIFICATE` to a regional ACM
+certificate ARN and `FOLIO_DOMAIN` to its hostname, then point DNS to the ALB.
 
-Use the printed URL. The first deployment generates a lab-only `admin`
-password in `~/.aws/folio-admin.txt`. Treat it as private. HTTP mode is for
-disposable lab data only. For HTTPS, set `FOLIO_CERTIFICATE` to a regional
-ACM certificate ARN and `FOLIO_DOMAIN` to its hostname, then point that name
-at the ALB. This enables secure cookies, redirects and origin-specific CORS.
+- [Compute](infra/compute.yaml) routes traffic through an ALB to private EC2
+  servers in two zones. CPU target tracking starts at two, targets 65% and allows
+  up to six. The first deployment builds an encrypted AMI for private startup.
+- [Data](infra/data.yaml) provides versioned private S3 and three DynamoDB tables.
+  [Checkout](store.py) writes a receipt and updates stock in one transaction.
+- [Monitoring](tests/audit.py) checks target health, CPU and separate ALB and
+  application errors. Confirm an SNS subscription to receive notifications.
+  Detailed EC2 monitoring and retained backups can incur charges.
 
-## Validation and recovery
+## Verify
 
-```powershell
-.\.venv\Scripts\python -m pytest -q
-.\.venv\Scripts\cfn-lint -r us-east-1 -t infra/data.yaml infra/compute.yaml
-.\.venv\Scripts\python lab.py backup
-.\.venv\Scripts\python lab.py recovery
-```
+| Command | What it checks |
+| --- | --- |
+| `python -m pytest -q` | Offline app, inventory and deployment tests |
+| `cfn-lint -r us-east-1 -t infra/data.yaml infra/compute.yaml` | Both templates |
+| `python tests/functional.py` | Live HTTP lab and Chrome. Uses a temporary login and product to test uploads, competing carts and replay |
+| `python tests/audit.py` | Live settings, alarms, scaling activity and access logs |
+| `python lab.py backup` | Creates Products and Admins backups |
+| `python lab.py recovery` | Compares a restored record and image copy. Run without concurrent edits |
 
-The first two commands run offline. The last two require the data stack.
-Recovery compares an image copy after removing its delete marker and restores
-a fresh Products backup into a temporary table. Run without concurrent edits.
-It removes the test copy and table and retains the backups.
-
-For the live HTTP lab, use `python tests/audit.py` to record infrastructure
-settings, alarm changes, scaling activity and sampled request counts. Run
-`python tests/functional.py` with Chrome installed to exercise the catalogue,
-staff API, S3 upload and last-unit checkout race. This uses a disposable
-administrator and product on the seeded lab and saves captures to `evidence/`.
-Let it finish so it can remove its temporary login and product. Uploaded
-media is versioned separately.
-
-For the live evaluation, set `$url` to the deployed origin and run the
-following against your own lab stack.
+For a five-minute benchmark, set `$url` to your own deployment URL.
 
 ```powershell
 New-Item -ItemType Directory -Force evidence
-.\.venv\Scripts\locust -f tests/locustfile.py --headless -u 20 -r 5 -t 5m --host $url --csv evidence/browse
+locust -f tests/locustfile.py --headless -u 20 -r 5 -t 5m --host $url --csv evidence/browse
 ```
 
-Check the catalogue P95 against 500 ms. Test staff uploads and stock edits
-through the browser. The following are optional, disruptive tests for this
-lab only. Run one at a time with two healthy Folio targets and no real users.
+Compare catalogue P95 with 500 ms. Keep the generated evidence private.
+Run these optional drills separately with two healthy servers and no real users.
 
-- During a fresh browsing run, execute
-  `python tests/failover.py --terminate-one-folio-target` in the activated
-  environment. It terminates one server, checks catalogue consistency and
-  times replacement. Failed probes result in a non-zero exit even when the
-  fleet recovers. Run `python lab.py verify` afterwards.
-- `python tests/scale.py` runs a six-minute Locust workload on a temporary
-  t3.small with automatic shutdown. It temporarily enables metered Unlimited
-  mode on the two original instances, then restores Standard mode. Review
-  credit charges, CloudWatch alarm history and ASG activity. Check for an
-  orphaned folio-locust instance if the process is interrupted.
+- `python tests/failover.py --terminate-one-folio-target` terminates one server.
+  Any failed catalogue probe returns a non-zero exit, even after replacement.
+- `python tests/scale.py` uses a temporary t3.small for six minutes. It enables
+  metered Unlimited credits on the two baseline servers, then restores Standard
+  mode. If interrupted, check credit settings and the folio-locust instance.
 
-Keep evidence private. Redact identifiers and signed URLs before sharing.
+Run `python lab.py down` before the session expires. This removes compute and
+networking. The data stack, backups, AMI and snapshot can still incur charges.
 
-## End the lab session
+[Week 11 smoke test](smoke-test.md)
 
-```powershell
-.\.venv\Scripts\python lab.py down
-```
-
-Run this before credentials expire, including after an interrupted deployment.
-It removes the compute and network stack and clears the upload origin.
-The data stack, on-demand backups, AMI and snapshot persist and can incur
-storage charges. Check the lab budget and review retained resources after
-the final demonstration.
-
-The [Week 11 smoke result](smoke-test.md) covers preliminary service checks.
-Its standalone Git Bash script, `bash infra/smoke_test.sh`, uses
-`~/.ssh/labsuser.pem` and creates and removes separate test resources.
-Live application results must be recorded separately.
-
-AI assistance was used for implementation and testing. Document the team's
-review, individual contributions and AI use in the final report.
+OpenAI Codex assisted with code and tests.
