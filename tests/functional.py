@@ -67,6 +67,28 @@ def main():
         page.reload(wait_until="networkidle")
         assert page.inner_text("#count") == "1"
         line("PASS images displayed, detail and bag survive reload")
+
+        # Inject failures only in this browser. The fourth read reaches AWS.
+        errors = [502, 503, 504]
+        page.route(
+            "**/api/products",
+            lambda route: route.fulfill(status=errors.pop(0), body="Gateway error"),
+            times=3,
+        )
+        page.reload()
+        page.locator(".tile").first.wait_for()
+        assert not errors
+        writes = []
+
+        def fail_write(route):
+            writes.append(route.request.method)
+            route.fulfill(status=502, body="Gateway error")
+
+        page.route("**/api/cart/*", fail_write)
+        page.locator(".add").first.click()
+        page.get_by_text("Request interrupted.", exact=False).wait_for()
+        assert writes == ["PUT"] and page.inner_text("#count") == "1"
+        line("PASS simulated 502/503/504 recovered on read, failed bag PUT sent once")
         chrome.close()
     admin = client()
     jsonsend(admin, "POST", "/api/products", {}, 403)
