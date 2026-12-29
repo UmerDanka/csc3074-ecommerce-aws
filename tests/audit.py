@@ -155,7 +155,10 @@ def main():
     ]:
         print("ALB", r["Target"]["Port"], r["TargetHealth"]["State"])
     for alarm in cw.describe_alarms(
-        AlarmNames=[res[k] for k in ("CpuAlarm", "AvailabilityAlarm", "ErrorsAlarm")]
+        AlarmNames=[
+            res[k]
+            for k in ("CpuAlarm", "AvailabilityAlarm", "ErrorsAlarm", "GatewayAlarm")
+        ]
     )["MetricAlarms"]:
         print(
             alarm["MetricName"],
@@ -211,7 +214,13 @@ def main():
     met = {
         "CPU": metric(
             "EC2", "CPUUtilization", {"AutoScalingGroupName": live["Group"]}, "Average"
-        )
+        ),
+        "HTTPCode_ELB_5XX_Count": metric(
+            "ApplicationELB",
+            "HTTPCode_ELB_5XX_Count",
+            {"LoadBalancer": dims["LoadBalancer"]},
+            "Sum",
+        ),
     }
     for m, s in [
         ("HealthyHostCount", "Minimum"),
