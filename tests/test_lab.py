@@ -86,12 +86,47 @@ def test_down_only_deletes_compute(monkeypatch):
 
 
 def test_builder_terminated_on_error(monkeypatch):
+    session = Mock()
+    session.client.return_value.generate_presigned_url.return_value = (
+        "https://example.invalid"
+    )
+    monkeypatch.setattr(lab, "aws", session, raising=False)
     ec2 = Mock()
     ec2.run_instances.return_value = {"Instances": [{"InstanceId": "temporary"}]}
     ec2.get_waiter.return_value.wait.side_effect = [RuntimeError("build failed"), None]
     monkeypatch.setattr(lab, "ec2", ec2, raising=False)
     with pytest.raises(RuntimeError, match="build failed"):
         lab.bake(
-            {"BuilderGroupId": "sg", "BuilderSubnet": "subnet"}, "base", "script", "abc"
+            {"BuilderGroupId": "sg", "BuilderSubnet": "subnet"},
+            "base",
+            "script",
+            "abc",
+            "bucket",
         )
     ec2.terminate_instances.assert_called_once_with(InstanceIds=["temporary"])
+
+
+def test_image_capture_requires_ready_signal(monkeypatch):
+    session = Mock()
+    s3 = session.client.return_value
+    s3.generate_presigned_url.return_value = "https://example.invalid"
+    s3.get_object.return_value = {"Body": io.BytesIO(b"packages")}
+    ec2 = Mock()
+    ec2.run_instances.return_value = {"Instances": [{"InstanceId": "builder"}]}
+    monkeypatch.setattr(lab, "aws", session, raising=False)
+    monkeypatch.setattr(lab, "ec2", ec2, raising=False)
+    with pytest.raises(RuntimeError, match="packages"):
+        lab.bake(
+            {"BuilderGroupId": "sg", "BuilderSubnet": "subnet"},
+            "base",
+            "script",
+            "test",
+            "bucket",
+        )
+    assert [call.args[0] for call in ec2.get_waiter.call_args_list] == [
+        "instance_running",
+        "instance_stopped",
+        "instance_terminated",
+    ]
+    ec2.create_image.assert_not_called()
+    ec2.terminate_instances.assert_called_once_with(InstanceIds=["builder"])

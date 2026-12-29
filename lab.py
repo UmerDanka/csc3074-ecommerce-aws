@@ -117,8 +117,11 @@ def base_image():
         return max(images, key=lambda x: x["CreationDate"])["ImageId"]
 
 
-def bake(network, base, script, digest):
+def bake(network, base, script, digest, bucket):
     print("Building encrypted AMI with a temporary t3.micro", flush=True)
+    s3 = aws.client("s3", config=boto3.session.Config(signature_version="s3v4"))
+    marker = {"Bucket": bucket, "Key": "pending/build-" + secrets.token_hex(12)}
+    url = s3.generate_presigned_url("put_object", Params=marker, ExpiresIn=600)
     instance = ec2.run_instances(
         ImageId=base,
         InstanceType="t3.micro",
@@ -150,22 +153,26 @@ def bake(network, base, script, digest):
                 "Tags": [PROJECT, {"Key": "Name", "Value": "folio-builder"}],
             }
         ],
-        UserData=script,
+        UserData=script.replace("__RESULT_URL__", url),
     )["Instances"][0]["InstanceId"]
     ids = [instance]
     try:
+        # The stopped waiter treats a newly launched, pending instance as a failure.
+        ec2.get_waiter("instance_running").wait(
+            InstanceIds=ids, WaiterConfig={"Delay": 5, "MaxAttempts": 60}
+        )
         ec2.get_waiter("instance_stopped").wait(
             InstanceIds=ids, WaiterConfig={"Delay": 10, "MaxAttempts": 60}
         )
-        for _ in range(6):
-            log = ec2.get_console_output(InstanceId=instance, Latest=True).get(
-                "Output", ""
+        # Stopped Nitro instances can return an empty EC2 console buffer.
+        result = s3.get_object(**marker)["Body"].read(32)
+        if result != b"ready":
+            stage = (
+                result.decode()
+                if result in (b"install", b"packages", b"service", b"clean")
+                else "unknown"
             )
-            if "FOLIO_IMAGE_READY" in log:
-                break
-            time.sleep(5)
-        else:
-            raise RuntimeError("Image build failed or console marker unavailable")
+            raise RuntimeError("Image build failed during " + stage)
         image = ec2.create_image(
             InstanceId=instance,
             Name=f"folio-{digest}-{int(time.time())}",
@@ -209,7 +216,7 @@ def runtime(bucket):
         if current
         else deploy(COMPUTE, {"Bucket": bucket, "ImageId": base})
     )
-    return bake(network, base, script, digest)
+    return bake(network, base, script, digest, bucket)
 
 
 def initialise(store):
