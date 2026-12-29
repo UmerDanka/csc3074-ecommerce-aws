@@ -185,7 +185,7 @@ def main():
     ):
         msg = event["Cause"]
         print(
-            event["StartTime"].strftime("%H:%M:%S"),
+            event["StartTime"].astimezone(UTC).strftime("%H:%M:%S"),
             event["StatusCode"],
             "target tracking" if "alarm" in msg.lower() else "fleet event",
             re.findall(r"from (\d+) to (\d+)", msg),
@@ -233,13 +233,25 @@ def main():
         if v:
             print(k, "range", min(v.values()), max(v.values()), "samples", len(v))
     Path("evidence/metrics.json").write_text(json.dumps(met, indent=2))
-    objects = s3.list_objects_v2(Bucket=bucket, Prefix="logs/").get("Contents", [])
-    print("Access log files", len(objects))
+    # The versioned bucket survives teardown. Exclude earlier load balancers.
+    marker = "_" + dims["LoadBalancer"].replace("/", ".") + "_"
+    pages = s3.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix="logs/")
+    objects = [
+        obj
+        for page in pages
+        for obj in page.get("Contents", [])
+        if marker in obj["Key"] and obj["Key"].endswith(".gz")
+    ]
+    objects.sort(key=lambda obj: obj["LastModified"], reverse=True)
+    print(
+        "Access log files for current ALB",
+        len(objects),
+        "sampled",
+        min(75, len(objects)),
+    )
     targets = collections.Counter()
     errors = collections.Counter()
     for f in objects[:75]:
-        if not f["Key"].endswith(".gz"):
-            continue
         for line in (
             gzip.decompress(s3.get_object(Bucket=bucket, Key=f["Key"])["Body"].read())
             .decode()
