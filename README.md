@@ -78,12 +78,21 @@ New-Item -ItemType Directory -Force evidence
 ```
 
 Check the catalogue P95 against 500 ms. Test staff uploads and stock edits
-through the browser. For scaling, increase traffic gradually while observing
-CPU credits, target health and scaling activity for 15–30 minutes. Record
-actual counts and alarm transitions. For failover, start with two healthy
-targets, terminate one **Folio ASG** instance during browsing, record failed
-requests and replacement time, then run `lab.py verify` again. Keep evidence
-private and redact identifiers and signed URLs before sharing.
+through the browser. The following are optional, disruptive tests for this
+lab only. Run one at a time with two healthy Folio targets and no real users.
+
+- During a fresh browsing run, execute
+  `python tests/failover.py --terminate-one-folio-target` in the activated
+  environment. It terminates one server, checks catalogue consistency and
+  times replacement. Failed probes result in a non-zero exit even when the
+  fleet recovers. Run `python lab.py verify` afterwards.
+- `python tests/scale.py` runs a six-minute Locust workload on a temporary
+  t3.small with automatic shutdown. It temporarily enables metered Unlimited
+  mode on the two original instances, then restores Standard mode. Review
+  credit charges, CloudWatch alarm history and ASG activity. Check for an
+  orphaned folio-locust instance if the process is interrupted.
+
+Keep evidence private. Redact identifiers and signed URLs before sharing.
 
 ## End the lab session
 

@@ -145,7 +145,8 @@ Resources:
       Protocol: HTTP
       Port: 8080
       HealthCheckPath: /health
-      HealthCheckIntervalSeconds: 15
+      HealthCheckIntervalSeconds: 5
+      HealthCheckTimeoutSeconds: 3
       HealthyThresholdCount: 2
       UnhealthyThresholdCount: 2
       TargetGroupAttributes:
@@ -199,6 +200,7 @@ Resources:
             echo "${Release}  /tmp/folio.tar.gz" | sha256sum --check -
             tar xzf /tmp/folio.tar.gz --no-same-owner
             aws s3 cp s3://${Bucket}/config/${Release}.env /etc/folio.env
+            echo 'GUNICORN_CMD_ARGS=--keep-alive 75' >> /etc/folio.env
             if [ -n "${CertificateArn}" ]; then echo HTTPS=true >> /etc/folio.env; fi
             chmod 600 /etc/folio.env
             chgrp -R folio /opt/folio

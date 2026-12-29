@@ -12,15 +12,31 @@ let products = [],
   busy = false;
 
 async function api(url, method = "GET", data) {
-  const res = await fetch(url, {
-    method,
-    headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-    body: data === undefined ? undefined : JSON.stringify(data),
-  });
-  if (res.status === 204) return;
-  const result = await res.json();
-  if (!res.ok) throw new Error(result.error || "Request failed.");
-  return result;
+  // During a target failure the ALB can return HTML before it stops routing
+  // to the failed server. Only safe reads are eligible for a bounded retry.
+  const delays = method === "GET" ? [0, 250, 750, 1500] : [0];
+  for (const delay of delays) {
+    if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+    let res;
+    try {
+      res = await fetch(url, {
+        method,
+        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+        body: data === undefined ? undefined : JSON.stringify(data),
+        signal: method === "GET" ? AbortSignal.timeout(3500) : undefined,
+      });
+    } catch (error) {
+      if (method === "GET") continue;
+      throw error;
+    }
+    if (method === "GET" && [502, 503, 504].includes(res.status)) continue;
+    if (res.status === 204) return;
+    const result = await res.json().catch(() => null);
+    if (!res.ok || result === null)
+      throw new Error(result?.error || "Request interrupted. Refresh to check the result.");
+    return result;
+  }
+  throw new Error("The catalogue is temporarily unavailable. Please retry.");
 }
 
 function notify(message) {
