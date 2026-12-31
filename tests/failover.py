@@ -1,4 +1,4 @@
-"""Terminate one verified Folio target and measure recovery with live catalogue requests."""
+"""Replace one verified Folio target (abrupt crash or graceful drain) and measure continuity."""
 
 import argparse
 import sys
@@ -18,7 +18,7 @@ def stamp(*args):
     print(datetime.now(UTC).strftime("%H:%M:%S UTC"), *args, flush=True)
 
 
-def drill():
+def drill(graceful=False):
     aws = boto3.Session(region_name=lab.REGION)
     lab.cf = aws.client("cloudformation")
     data = lab.stack(lab.DATA)
@@ -63,30 +63,42 @@ def drill():
 
     assert sample
     stop = Event()
-    results = []
+    raw, shopper = [], []
+
+    def read(c):
+        try:
+            r = c.get(origin + "/api/products", timeout=3.5)
+            return r.status_code == 200 and snapshot(r.json()) == snapshot(sample)
+        except (requests.RequestException, ValueError, KeyError):
+            return False
 
     def probe():
+        # raw: single attempt. shopper: same bounded GET retry as static/shop.js.
         with requests.Session() as c:
             while not stop.is_set():
-                try:
-                    r = c.get(origin + "/api/products", timeout=4)
-                    ok = r.status_code == 200 and snapshot(r.json()) == snapshot(sample)
-                except (requests.RequestException, ValueError, KeyError):
-                    ok = False
-                results.append(ok)
+                ok = read(c)
+                raw.append(ok)
+                for delay in [] if ok else [0.25, 0.75, 1.5]:
+                    time.sleep(delay)
+                    if ok := read(c):
+                        break
+                shopper.append(ok)
                 if not ok:
-                    stamp("Catalogue probe failed")
+                    stamp("Shopper-visible catalogue failure")
                 stop.wait(0.25)
 
     task = Thread(target=probe, daemon=True)
     task.start()
     try:
         start = time.monotonic()
-        stamp(
-            "Starting with 2 healthy targets. Terminating 1 in",
-            victim["AvailabilityZone"],
-        )
-        aws.client("ec2").terminate_instances(InstanceIds=[victim["InstanceId"]])
+        mode = "Draining via ASG" if graceful else "Terminating abruptly"
+        stamp(f"Starting with 2 healthy targets. {mode} 1 in", victim["AvailabilityZone"])
+        if graceful:
+            scaling.terminate_instance_in_auto_scaling_group(
+                InstanceId=victim["InstanceId"], ShouldDecrementDesiredCapacity=False
+            )
+        else:
+            aws.client("ec2").terminate_instances(InstanceIds=[victim["InstanceId"]])
         last = None
         while time.monotonic() - start < 600:
             ids = healthy()
@@ -110,15 +122,24 @@ def drill():
     finally:
         stop.set()
         task.join(6)
-        stamp(len(results), "catalogue probes,", results.count(False), "failed")
-    if not results or not all(results):
+        stamp(
+            len(raw),
+            "catalogue reads:",
+            raw.count(False),
+            "raw failures,",
+            shopper.count(False),
+            "shopper-visible failures",
+        )
+    if graceful and (not raw or not all(raw)):
+        raise RuntimeError("Graceful drain dropped raw requests")
+    if not shopper or not all(shopper):
         raise RuntimeError("Continuity check failed")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--terminate-one-folio-target", action="store_true", required=True
-    )
-    parser.parse_args()
-    drill()
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--terminate-one-folio-target", action="store_true")
+    mode.add_argument("--drain-one-folio-target", action="store_true")
+    args = parser.parse_args()
+    drill(graceful=args.drain_one_folio_target)
