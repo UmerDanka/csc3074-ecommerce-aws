@@ -376,8 +376,28 @@ def up():
     )
     origin = "https://" + domain if cert else "http://" + live["Host"]
     deploy(DATA, {"Origin": origin})
+    wake_fleet(live["Group"])
     print("Checking both private targets", flush=True)
     verify(live, origin)
+
+
+def wake_fleet(group_name):
+    """Reset ASG launch backoff if a Learner Lab pause left desired capacity empty."""
+    scaling = aws.client("autoscaling")
+    group = scaling.describe_auto_scaling_groups(AutoScalingGroupNames=[group_name])[
+        "AutoScalingGroups"
+    ][0]
+    if group["DesiredCapacity"] > 0 and not group["Instances"]:
+        print("Resetting paused Auto Scaling group", flush=True)
+        scaling.update_auto_scaling_group(
+            AutoScalingGroupName=group_name, MinSize=0, DesiredCapacity=0
+        )
+        time.sleep(2)
+        scaling.update_auto_scaling_group(
+            AutoScalingGroupName=group_name,
+            MinSize=group["MinSize"],
+            DesiredCapacity=group["DesiredCapacity"],
+        )
 
 
 def verify(live, origin):

@@ -147,3 +147,18 @@ def test_target_group_failover_settings():
     assert props["UnhealthyThresholdCount"] == 2
     assert attrs["deregistration_delay.timeout_seconds"] == "15"
     assert attrs["load_balancing.algorithm.type"] == "least_outstanding_requests"
+
+
+def test_wake_fleet_resets_empty_asg(monkeypatch):
+    session = Mock()
+    scaling = session.client.return_value
+    scaling.describe_auto_scaling_groups.return_value = {
+        "AutoScalingGroups": [{"MinSize": 2, "DesiredCapacity": 2, "Instances": []}]
+    }
+    monkeypatch.setattr(lab, "aws", session, raising=False)
+    monkeypatch.setattr(lab.time, "sleep", lambda _: None)
+    lab.wake_fleet("folio-fleet")
+    assert [c.kwargs for c in scaling.update_auto_scaling_group.call_args_list] == [
+        {"AutoScalingGroupName": "folio-fleet", "MinSize": 0, "DesiredCapacity": 0},
+        {"AutoScalingGroupName": "folio-fleet", "MinSize": 2, "DesiredCapacity": 2},
+    ]
