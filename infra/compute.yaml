@@ -146,11 +146,12 @@ Resources:
       Port: 8080
       HealthCheckPath: /health
       HealthCheckIntervalSeconds: 5
-      HealthCheckTimeoutSeconds: 3
+      HealthCheckTimeoutSeconds: 2
       HealthyThresholdCount: 2
       UnhealthyThresholdCount: 2
       TargetGroupAttributes:
-        - {Key: deregistration_delay.timeout_seconds, Value: '30'}
+        - {Key: deregistration_delay.timeout_seconds, Value: '15'}
+        - {Key: load_balancing.algorithm.type, Value: least_outstanding_requests}
   Http:
     Type: AWS::ElasticLoadBalancingV2::Listener
     Condition: Deploy

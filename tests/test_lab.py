@@ -130,3 +130,20 @@ def test_image_capture_requires_ready_signal(monkeypatch):
     ]
     ec2.create_image.assert_not_called()
     ec2.terminate_instances.assert_called_once_with(InstanceIds=["builder"])
+
+
+def test_target_group_failover_settings():
+    import yaml
+
+    class CfnLoader(yaml.SafeLoader):
+        pass
+
+    CfnLoader.add_multi_constructor("!", lambda loader, suffix, node: None)
+    tpl = yaml.load(lab.source("infra/compute.yaml"), Loader=CfnLoader)
+    props = tpl["Resources"]["Targets"]["Properties"]
+    attrs = {a["Key"]: a["Value"] for a in props["TargetGroupAttributes"]}
+    assert props["HealthCheckIntervalSeconds"] == 5
+    assert props["HealthCheckTimeoutSeconds"] == 2
+    assert props["UnhealthyThresholdCount"] == 2
+    assert attrs["deregistration_delay.timeout_seconds"] == "15"
+    assert attrs["load_balancing.algorithm.type"] == "least_outstanding_requests"
